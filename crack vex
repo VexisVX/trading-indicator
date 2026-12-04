@@ -1,0 +1,177 @@
+// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/ MPL-2.0
+//@version=6
+indicator("Crack-VEX Vector Pro", shorttitle = "Crack-VEX", format = format.price, max_lines_count = 500, max_labels_count = 500)
+
+// --- Groups ---
+string GRP_RSI = "RSI Settings"
+string GRP_PIVOT = "Pivot & Divergence"
+string GRP_SIGNALS = "Signals"
+string GRP_LINES = "Divergence Lines"
+string GRP_STYLE = "Style"
+
+// --- RSI inputs ---
+int rsiLengthInput = input.int(50, "RSI Period", minval = 1, group = GRP_RSI, tooltip = "Lookback period used to calculate the RSI.")
+float rsiSourceInput = input.source(close, "RSI Source", group = GRP_RSI, tooltip = "Price series used to calculate the RSI.")
+int smoothLengthInput = input.int(50, "RSI Smoothing Length", minval = 1, group = GRP_RSI, tooltip = "Length of the moving average plotted over the RSI.")
+string smoothTypeInput = input.string("SMA", "Smoothing Type", options = ["SMA", "EMA", "RMA", "WMA"], group = GRP_RSI, tooltip = "Moving-average method used to smooth the RSI.")
+float overboughtInput = input.float(70.0, "Overbought Level", minval = 50.0, maxval = 100.0, group = GRP_RSI, tooltip = "Upper RSI reference level.")
+float oversoldInput = input.float(30.0, "Oversold Level", minval = 0.0, maxval = 50.0, group = GRP_RSI, tooltip = "Lower RSI reference level.")
+
+// --- Pivot and divergence inputs ---
+int pivotLeftInput = input.int(5, "Pivot Lookback Left", minval = 1, group = GRP_PIVOT, tooltip = "Bars to the left required to identify an RSI pivot.")
+int pivotRightInput = input.int(5, "Pivot Lookback Right", minval = 1, group = GRP_PIVOT, tooltip = "Bars to the right required to confirm an RSI pivot. Signals are known only after these bars complete.")
+int maxPivotGapInput = input.int(60, "Maximum Bars Between Pivots", minval = 1, group = GRP_PIVOT, tooltip = "Ignore divergences when the two same-side RSI pivots are farther apart than this.")
+int minPivotGapInput = input.int(5, "Minimum Bars Between Pivots", minval = 0, group = GRP_PIVOT, tooltip = "Ignore divergences when the two same-side RSI pivots are closer than this.")
+
+// --- Signal inputs ---
+bool showRegularBullInput = input.bool(true, "Regular Bullish", group = GRP_SIGNALS, tooltip = "Price makes a lower low while RSI makes a higher low.")
+bool showHiddenBullInput = input.bool(false, "Hidden Bullish", group = GRP_SIGNALS, tooltip = "Price makes a higher low while RSI makes a lower low.")
+bool showRegularBearInput = input.bool(true, "Regular Bearish", group = GRP_SIGNALS, tooltip = "Price makes a higher high while RSI makes a lower high.")
+bool showHiddenBearInput = input.bool(false, "Hidden Bearish", group = GRP_SIGNALS, tooltip = "Price makes a lower high while RSI makes a higher high.")
+bool showLabelsInput = input.bool(true, "Show Signal Labels", group = GRP_SIGNALS, tooltip = "Label divergence pivots on the RSI pane.")
+bool confirmedOnlyInput = input.bool(true, "Confirmed Signals Only", group = GRP_SIGNALS, tooltip = "Wait for the pivot-confirming bar to close. Turn off only if you accept signals that can change while that bar is forming.")
+bool showPivotDotsInput = input.bool(true, "Show Other Pivot Dots", group = GRP_SIGNALS, tooltip = "Show confirmed RSI pivots that did not produce an enabled divergence.")
+string signalLabelTextInput = input.string("VEX", "Signal Label Text", group = GRP_SIGNALS, tooltip = "Text displayed on every divergence label; for example VEX, DIV, or LONG/SHORT.")
+string signalLabelSizeInput = input.string("Small", "Signal Label Size", options = ["Tiny", "Small", "Normal"], group = GRP_SIGNALS, tooltip = "Controls the size of divergence labels.")
+bool showDashboardInput = input.bool(true, "Show VEX Dashboard", group = GRP_SIGNALS, tooltip = "Show a compact live RSI, regime, momentum, and latest-signal panel.")
+bool showRsiRibbonInput = input.bool(false, "Show RSI Momentum Ribbon", group = GRP_SIGNALS, tooltip = "Optional fill between RSI and its smoothing average. Disabled by default to keep the midline gradient clear.")
+
+// --- Line inputs ---
+bool showRsiLinesInput = input.bool(true, "Draw RSI Divergence Lines", group = GRP_LINES, tooltip = "Connect the two RSI pivots that form a divergence.")
+bool showPriceLinesInput = input.bool(false, "Draw Price Divergence Lines", group = GRP_LINES, tooltip = "Connect the matching price pivots on the main chart.")
+int regularLineWidthInput = input.int(3, "Regular Line Width", minval = 1, maxval = 5, group = GRP_LINES, tooltip = "Line width for regular divergence connections. Default is bold for clearer RSI divergence structure.")
+
+// --- Style inputs ---
+color bullishColorInput = input.color(#089981, "Bullish", group = GRP_STYLE, tooltip = "Color for bullish RSI and divergence marks.")
+color bearishColorInput = input.color(#f23645, "Bearish", group = GRP_STYLE, tooltip = "Color for bearish RSI and divergence marks.")
+color smoothColorInput = input.color(#b06a00, "RSI Smoothing", group = GRP_STYLE, tooltip = "Color for the RSI moving-average plot.")
+color midlineColorInput = input.color(color.new(#808080, 35), "Midline", group = GRP_STYLE, tooltip = "Color for the RSI 50 reference line.")
+color textColorInput = input.color(color.white, "Label Text", group = GRP_STYLE, tooltip = "Text color used on divergence labels.")
+bool showRsiGradientInput = input.bool(true, "RSI Midline Gradient", group = GRP_STYLE, tooltip = "Fills from RSI to the 50 midline, with the stronger color at RSI and full transparency at the midline.")
+
+signalLabelSize = switch signalLabelSizeInput
+    "Tiny" => size.tiny
+    "Normal" => size.normal
+    => size.small
+
+// --- RSI calculations ---
+float rsiValue = ta.rsi(rsiSourceInput, rsiLengthInput)
+float smoothValue = switch smoothTypeInput
+    "EMA" => ta.ema(rsiValue, smoothLengthInput)
+    "RMA" => ta.rma(rsiValue, smoothLengthInput)
+    "WMA" => ta.wma(rsiValue, smoothLengthInput)
+    => ta.sma(rsiValue, smoothLengthInput)
+
+// --- Pivot detection and divergence comparisons ---
+float pivotLowValue = ta.pivotlow(rsiValue, pivotLeftInput, pivotRightInput)
+float pivotHighValue = ta.pivothigh(rsiValue, pivotLeftInput, pivotRightInput)
+bool pivotLowFound = not na(pivotLowValue)
+bool pivotHighFound = not na(pivotHighValue)
+
+int barsSincePriorLow = ta.barssince(pivotLowFound[1])
+int barsSincePriorHigh = ta.barssince(pivotHighFound[1])
+bool lowPivotGapValid = not na(barsSincePriorLow) and minPivotGapInput <= barsSincePriorLow and barsSincePriorLow <= maxPivotGapInput
+bool highPivotGapValid = not na(barsSincePriorHigh) and minPivotGapInput <= barsSincePriorHigh and barsSincePriorHigh <= maxPivotGapInput
+
+float priorLowRsi = ta.valuewhen(pivotLowFound, rsiValue[pivotRightInput], 1)
+float priorLowPrice = ta.valuewhen(pivotLowFound, low[pivotRightInput], 1)
+int priorLowBar = ta.valuewhen(pivotLowFound, bar_index[pivotRightInput], 1)
+float priorHighRsi = ta.valuewhen(pivotHighFound, rsiValue[pivotRightInput], 1)
+float priorHighPrice = ta.valuewhen(pivotHighFound, high[pivotRightInput], 1)
+int priorHighBar = ta.valuewhen(pivotHighFound, bar_index[pivotRightInput], 1)
+
+bool regularBullRaw = pivotLowFound and lowPivotGapValid and not na(priorLowRsi) and low[pivotRightInput] < priorLowPrice and rsiValue[pivotRightInput] > priorLowRsi
+bool hiddenBullRaw = pivotLowFound and lowPivotGapValid and not na(priorLowRsi) and low[pivotRightInput] > priorLowPrice and rsiValue[pivotRightInput] < priorLowRsi
+bool regularBearRaw = pivotHighFound and highPivotGapValid and not na(priorHighRsi) and high[pivotRightInput] > priorHighPrice and rsiValue[pivotRightInput] < priorHighRsi
+bool hiddenBearRaw = pivotHighFound and highPivotGapValid and not na(priorHighRsi) and high[pivotRightInput] < priorHighPrice and rsiValue[pivotRightInput] > priorHighRsi
+
+bool confirmationAllowed = not confirmedOnlyInput or barstate.isconfirmed
+bool regularBullSignal = showRegularBullInput and regularBullRaw and confirmationAllowed
+bool hiddenBullSignal = showHiddenBullInput and hiddenBullRaw and confirmationAllowed
+bool regularBearSignal = showRegularBearInput and regularBearRaw and confirmationAllowed
+bool hiddenBearSignal = showHiddenBearInput and hiddenBearRaw and confirmationAllowed
+bool anyBullSignal = regularBullSignal or hiddenBullSignal
+bool anyBearSignal = regularBearSignal or hiddenBearSignal
+
+var string lastSetupText = "WAITING"
+var color lastSetupColor = #64748b
+if regularBullSignal
+    lastSetupText := "REGULAR BULLISH"
+    lastSetupColor := bullishColorInput
+if hiddenBullSignal
+    lastSetupText := "HIDDEN BULLISH"
+    lastSetupColor := bullishColorInput
+if regularBearSignal
+    lastSetupText := "REGULAR BEARISH"
+    lastSetupColor := bearishColorInput
+if hiddenBearSignal
+    lastSetupText := "HIDDEN BEARISH"
+    lastSetupColor := bearishColorInput
+
+var table vexDashboard = table.new(position.top_right, 2, 5, bgcolor = color.new(#101827, 4), frame_color = color.new(#5b9cf6, 45), frame_width = 1, border_color = color.new(#334155, 35), border_width = 1)
+if barstate.isfirst
+    table.merge_cells(vexDashboard, 0, 0, 1, 0)
+if barstate.islast and showDashboardInput
+    string regimeText = rsiValue >= overboughtInput ? "EXTENDED HIGH" : rsiValue <= oversoldInput ? "EXTENDED LOW" : rsiValue >= 50 ? "BULLISH" : "BEARISH"
+    color regimeColor = rsiValue >= 50 ? bullishColorInput : bearishColorInput
+    string momentumText = rsiValue >= smoothValue ? "RSI ABOVE SMOOTH" : "RSI BELOW SMOOTH"
+    color momentumColor = rsiValue >= smoothValue ? bullishColorInput : bearishColorInput
+    table.cell(vexDashboard, 0, 0, "CRACK  •  VEX", text_color = color.white, bgcolor = #17243a, text_size = size.small)
+    table.cell(vexDashboard, 0, 1, "RSI", text_color = #9ca3af, bgcolor = #101827, text_size = size.tiny)
+    table.cell(vexDashboard, 1, 1, str.tostring(rsiValue, "#.0"), text_color = color.white, bgcolor = color.new(regimeColor, 75), text_size = size.small)
+    table.cell(vexDashboard, 0, 2, "REGIME", text_color = #9ca3af, bgcolor = #101827, text_size = size.tiny)
+    table.cell(vexDashboard, 1, 2, regimeText, text_color = regimeColor, bgcolor = #101827, text_size = size.tiny)
+    table.cell(vexDashboard, 0, 3, "MOMENTUM", text_color = #9ca3af, bgcolor = #101827, text_size = size.tiny)
+    table.cell(vexDashboard, 1, 3, momentumText, text_color = momentumColor, bgcolor = #101827, text_size = size.tiny)
+    table.cell(vexDashboard, 0, 4, "LAST DIVERGENCE", text_color = #9ca3af, bgcolor = #101827, text_size = size.tiny)
+    table.cell(vexDashboard, 1, 4, lastSetupText, text_color = lastSetupColor, bgcolor = #101827, text_size = size.tiny)
+
+// --- RSI pane plots ---
+rsiPlot = plot(rsiValue, "RSI", color = rsiValue >= 50 ? bullishColorInput : bearishColorInput, linewidth = 2)
+smoothPlot = plot(smoothValue, "RSI Smooth", color = smoothColorInput, linewidth = 1)
+midlinePlot = plot(50, "Midline Fill", editable = false, display = display.none)
+color gradientTopColor = rsiValue >= 50 ? color.new(bullishColorInput, 50) : color.new(bearishColorInput, 100)
+color gradientBottomColor = rsiValue >= 50 ? color.new(bullishColorInput, 100) : color.new(bearishColorInput, 50)
+fill(rsiPlot, midlinePlot, math.max(rsiValue, 50), math.min(rsiValue, 50), showRsiGradientInput ? gradientTopColor : na, showRsiGradientInput ? gradientBottomColor : na, title = "RSI Midline Gradient")
+fill(rsiPlot, smoothPlot, color = showRsiRibbonInput ? color.new(rsiValue >= smoothValue ? bullishColorInput : bearishColorInput, 88) : na, title = "RSI Momentum Ribbon")
+hline(50, "Midline", color = midlineColorInput, linestyle = hline.style_dotted)
+hline(overboughtInput, "Overbought", color = color.new(bearishColorInput, 30), linestyle = hline.style_dashed)
+hline(oversoldInput, "Oversold", color = color.new(bullishColorInput, 30), linestyle = hline.style_dashed)
+
+// --- Divergence lines ---
+int currentPivotBar = bar_index - pivotRightInput
+if showRsiLinesInput and regularBullSignal and not na(priorLowBar)
+    line.new(priorLowBar, priorLowRsi, currentPivotBar, rsiValue[pivotRightInput], xloc = xloc.bar_index, color = bullishColorInput, width = regularLineWidthInput)
+if showRsiLinesInput and hiddenBullSignal and not na(priorLowBar)
+    line.new(priorLowBar, priorLowRsi, currentPivotBar, rsiValue[pivotRightInput], xloc = xloc.bar_index, color = color.new(bullishColorInput, 45), width = 1, style = line.style_dotted)
+if showRsiLinesInput and regularBearSignal and not na(priorHighBar)
+    line.new(priorHighBar, priorHighRsi, currentPivotBar, rsiValue[pivotRightInput], xloc = xloc.bar_index, color = bearishColorInput, width = regularLineWidthInput)
+if showRsiLinesInput and hiddenBearSignal and not na(priorHighBar)
+    line.new(priorHighBar, priorHighRsi, currentPivotBar, rsiValue[pivotRightInput], xloc = xloc.bar_index, color = color.new(bearishColorInput, 45), width = 1, style = line.style_dotted)
+
+if showPriceLinesInput and regularBullSignal and not na(priorLowBar)
+    line.new(priorLowBar, priorLowPrice, currentPivotBar, low[pivotRightInput], xloc = xloc.bar_index, color = color.new(bullishColorInput, 35), width = 1, style = line.style_dashed, force_overlay = true)
+if showPriceLinesInput and hiddenBullSignal and not na(priorLowBar)
+    line.new(priorLowBar, priorLowPrice, currentPivotBar, low[pivotRightInput], xloc = xloc.bar_index, color = color.new(bullishColorInput, 55), width = 1, style = line.style_dotted, force_overlay = true)
+if showPriceLinesInput and regularBearSignal and not na(priorHighBar)
+    line.new(priorHighBar, priorHighPrice, currentPivotBar, high[pivotRightInput], xloc = xloc.bar_index, color = color.new(bearishColorInput, 35), width = 1, style = line.style_dashed, force_overlay = true)
+if showPriceLinesInput and hiddenBearSignal and not na(priorHighBar)
+    line.new(priorHighBar, priorHighPrice, currentPivotBar, high[pivotRightInput], xloc = xloc.bar_index, color = color.new(bearishColorInput, 55), width = 1, style = line.style_dotted, force_overlay = true)
+
+// --- Pivot dots and signal labels ---
+plotshape(showPivotDotsInput and pivotLowFound and not anyBullSignal ? rsiValue[pivotRightInput] : na, title = "Pivot Low", style = shape.circle, location = location.absolute, offset = -pivotRightInput, color = color.new(bullishColorInput, 60), size = size.tiny)
+plotshape(showPivotDotsInput and pivotHighFound and not anyBearSignal ? rsiValue[pivotRightInput] : na, title = "Pivot High", style = shape.circle, location = location.absolute, offset = -pivotRightInput, color = color.new(bearishColorInput, 60), size = size.tiny)
+if showLabelsInput and regularBullSignal
+    label.new(bar_index - pivotRightInput, rsiValue[pivotRightInput], signalLabelTextInput, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = bullishColorInput, textcolor = textColorInput, size = signalLabelSize)
+if showLabelsInput and hiddenBullSignal
+    label.new(bar_index - pivotRightInput, rsiValue[pivotRightInput], signalLabelTextInput, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_up, color = color.new(bullishColorInput, 45), textcolor = textColorInput, size = signalLabelSize)
+if showLabelsInput and regularBearSignal
+    label.new(bar_index - pivotRightInput, rsiValue[pivotRightInput], signalLabelTextInput, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = bearishColorInput, textcolor = textColorInput, size = signalLabelSize)
+if showLabelsInput and hiddenBearSignal
+    label.new(bar_index - pivotRightInput, rsiValue[pivotRightInput], signalLabelTextInput, xloc = xloc.bar_index, yloc = yloc.price, style = label.style_label_down, color = color.new(bearishColorInput, 45), textcolor = textColorInput, size = signalLabelSize)
+
+// --- Alerts fire when the pivot is confirmed, not at its back-plotted pivot candle ---
+alertcondition(regularBullSignal, "VEX Regular Bullish", "Regular bullish RSI divergence confirmed")
+alertcondition(hiddenBullSignal, "VEX Hidden Bullish", "Hidden bullish RSI divergence confirmed")
+alertcondition(regularBearSignal, "VEX Regular Bearish", "Regular bearish RSI divergence confirmed")
+alertcondition(hiddenBearSignal, "VEX Hidden Bearish", "Hidden bearish RSI divergence confirmed")
