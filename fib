@@ -1,0 +1,436 @@
+//@version=6
+indicator("Fib VLines NY + Session Timing + Alerts", overlay=true, max_lines_count=500)
+
+// ═══════════════════════════════════════════════
+// GENERAL
+// ═══════════════════════════════════════════════
+gGen = "General"
+nyTZ = input.string("America/New_York", "Timezone", options=["America/New_York","Europe/London","Asia/Tokyo","UTC"], group=gGen)
+
+// ═══════════════════════════════════════════════
+// STYLE - DAILY / WEEKLY
+// ═══════════════════════════════════════════════
+gStDW = "Style - Daily/Weekly"
+dwColor = input.color(color.new(color.orange, 0), "Color", group=gStDW)
+dwWidth = input.int(1, "Width", minval=1, maxval=10, group=gStDW)
+dwStyleStr = input.string("Solid", "Style", options=["Solid","Dashed","Dotted"], group=gStDW)
+dwStyle = dwStyleStr == "Dashed" ? line.style_dashed : dwStyleStr == "Dotted" ? line.style_dotted : line.style_solid
+
+// ═══════════════════════════════════════════════
+// STYLE - ASIAN
+// ═══════════════════════════════════════════════
+gStAS = "Style - Asian"
+asColor = input.color(color.new(color.teal, 0), "Color", group=gStAS)
+asWidth = input.int(1, "Width", minval=1, maxval=10, group=gStAS)
+asStyleStr = input.string("Solid", "Style", options=["Solid","Dashed","Dotted"], group=gStAS)
+asStyle = asStyleStr == "Dashed" ? line.style_dashed : asStyleStr == "Dotted" ? line.style_dotted : line.style_solid
+
+// ═══════════════════════════════════════════════
+// STYLE - LONDON
+// ═══════════════════════════════════════════════
+gStLN = "Style - London"
+lnColor = input.color(color.new(color.blue, 0), "Color", group=gStLN)
+lnWidth = input.int(1, "Width", minval=1, maxval=10, group=gStLN)
+lnStyleStr = input.string("Solid", "Style", options=["Solid","Dashed","Dotted"], group=gStLN)
+lnStyle = lnStyleStr == "Dashed" ? line.style_dashed : lnStyleStr == "Dotted" ? line.style_dotted : line.style_solid
+
+// ═══════════════════════════════════════════════
+// STYLE - NEW YORK
+// ═══════════════════════════════════════════════
+gStNY = "Style - New York"
+nyColor = input.color(color.new(color.red, 0), "Color", group=gStNY)
+nyWidth = input.int(1, "Width", minval=1, maxval=10, group=gStNY)
+nyStyleStr = input.string("Solid", "Style", options=["Solid","Dashed","Dotted"], group=gStNY)
+nyStyle = nyStyleStr == "Dashed" ? line.style_dashed : nyStyleStr == "Dotted" ? line.style_dotted : line.style_solid
+
+// ═══════════════════════════════════════════════
+// STYLE - INTERVALS
+// ═══════════════════════════════════════════════
+gStInt = "Style - Intervals"
+intColor = input.color(color.new(color.gray, 0), "Color", group=gStInt)
+intWidth = input.int(1, "Width", minval=1, maxval=5, group=gStInt)
+intStyleStr = input.string("Dotted", "Style", options=["Solid","Dashed","Dotted"], group=gStInt)
+intStyle = intStyleStr == "Dashed" ? line.style_dashed : intStyleStr == "Dotted" ? line.style_dotted : line.style_solid
+
+// ═══════════════════════════════════════════════
+// STYLE - SESSION FIB
+// ═══════════════════════════════════════════════
+gStSF = "Style - Session Fib"
+sfColor = input.color(color.new(color.purple, 0), "Color", group=gStSF)
+sfWidth = input.int(1, "Width", minval=1, maxval=5, group=gStSF)
+sfStyleStr = input.string("Dashed", "Style", options=["Solid","Dashed","Dotted"], group=gStSF)
+sfStyle = sfStyleStr == "Dashed" ? line.style_dashed : sfStyleStr == "Dotted" ? line.style_dotted : line.style_solid
+
+// ═══════════════════════════════════════════════
+// DAILY / WEEKLY FIB VLINES
+// ═══════════════════════════════════════════════
+gDW = "Daily / Weekly Fib"
+mode     = input.string("Daily", "Mode", options=["Daily", "Weekly"], group=gDW)
+baseHour = input.string("18", "Base Hour (NY)", options=["17", "18"], group=gDW)
+baseMin  = input.int(0, "Base Minute", minval=0, maxval=59, group=gDW)
+
+rangeDaily     = input.int(1440, "Fib Range - Daily (min)",  minval=1, group=gDW)
+rangeWeekly    = input.int(7200, "Fib Range - Weekly (min)", minval=1, group=gDW)
+coverageWeekly = input.int(10080, "Coverage - Weekly (min)", minval=1, group=gDW)
+
+r0 = input.float(0.0,    "Ratio 0", group=gDW)
+r1 = input.float(0.1125, "Ratio 1", group=gDW)
+r2 = input.float(0.36,   "Ratio 2", group=gDW)
+r3 = input.float(0.5625, "Ratio 3", group=gDW)
+useR4 = input.bool(false, "Enable Ratio 4", group=gDW)
+r4 = input.float(0.73728, "Ratio 4", step=0.00001, group=gDW)
+useR5 = input.bool(false, "Enable Ratio 5", group=gDW)
+r5 = input.float(0.9216,  "Ratio 5", step=0.00001, group=gDW)
+
+// ═══════════════════════════════════════════════
+// ALERTS - DAILY / WEEKLY
+// ═══════════════════════════════════════════════
+gADW = "Alerts - Daily / Weekly"
+alertDW    = input.bool(false, "Enable Daily/Weekly Alerts", group=gADW)
+alertDWR1  = input.bool(true,  "Alert Ratio 1 (0.1125)", group=gADW)
+alertDWR2  = input.bool(true,  "Alert Ratio 2 (0.36)",   group=gADW)
+alertDWR3  = input.bool(true,  "Alert Ratio 3 (0.5625)", group=gADW)
+alertDWR4  = input.bool(false, "Alert Ratio 4 (if enabled)", group=gADW)
+alertDWR5  = input.bool(false, "Alert Ratio 5 (if enabled)", group=gADW)
+alertDWPre = input.int(0, "Alert N minutes before level", minval=0, maxval=60, group=gADW)
+
+// ═══════════════════════════════════════════════
+// ASIAN MODELS
+// ═══════════════════════════════════════════════
+gAsia = "Asian Models"
+aDamasu   = input.bool(true, "Asian Damasu (18:00-19:01)", group=gAsia)
+aOsaka    = input.bool(true, "Asian Osaka (19:01-21:35)",  group=gAsia)   // ← اصلاح: 21:34 → 21:35
+aKyoto    = input.bool(true, "Asian Kyoto (21:35-23:04)",  group=gAsia)   // ← اصلاح: 21:14 → 21:35
+aNagasaki = input.bool(true, "Asian Nagasaki (23:04-03:00)",group=gAsia)
+
+// ═══════════════════════════════════════════════
+// LONDON MODELS
+// ═══════════════════════════════════════════════
+gLon = "London Models"
+lTurnCoat = input.bool(true, "London TurnCoat (03:00-03:44)", group=gLon)
+lBishop   = input.bool(true, "London Bishop (03:44-05:20)",   group=gLon)
+lKnight   = input.bool(true, "London Knight (05:20-06:39)",   group=gLon)
+lBigBen   = input.bool(true, "London BigBen (06:39-09:30)",   group=gLon)
+
+// ═══════════════════════════════════════════════
+// NEW YORK MODELS
+// ═══════════════════════════════════════════════
+gNY = "New York Models"
+nM1   = input.bool(true, "NY Model 1 / Judas (09:55-10:20)", group=gNY)
+nM11  = input.bool(true, "NY Model 11 (10:20-11:10)",        group=gNY)
+nM110 = input.bool(true, "NY Model 110 / 6 (11:10-11:49)",   group=gNY)
+nM9   = input.bool(true, "NY Model 1001 / 9 (12:35-14:09)",  group=gNY)
+nM7   = input.bool(true, "NY Model 111 / 7 (14:09-Close)",   group=gNY)
+
+// ═══════════════════════════════════════════════
+// ALERTS - SESSIONS
+// ═══════════════════════════════════════════════
+gAS = "Alerts - Sessions"
+alertSessions = input.bool(false, "Enable Session Alerts", group=gAS)
+alertSessPre  = input.int(0, "Alert N minutes before session start", minval=0, maxval=60, group=gAS)
+alertSessEnd  = input.bool(false, "Also alert at session end", group=gAS)
+
+// ═══════════════════════════════════════════════
+// INTERVALS (optional per model)
+// ═══════════════════════════════════════════════
+gInt = "Intervals (optional per model)"
+iDamasu   = input.bool(false, "Damasu Intervals",   group=gInt)
+iOsaka    = input.bool(false, "Osaka Intervals",    group=gInt)
+iKyoto    = input.bool(false, "Kyoto Intervals",    group=gInt)
+iNagasaki = input.bool(false, "Nagasaki Intervals", group=gInt)
+iTurnCoat = input.bool(false, "TurnCoat Intervals", group=gInt)
+iBishop   = input.bool(false, "Bishop Intervals",   group=gInt)
+iKnight   = input.bool(false, "Knight Intervals",   group=gInt)
+iBigBen   = input.bool(false, "BigBen Intervals",   group=gInt)
+iM1   = input.bool(false, "NY-1 Intervals",   group=gInt)
+iM11  = input.bool(false, "NY-11 Intervals",  group=gInt)
+iM110 = input.bool(false, "NY-110 Intervals", group=gInt)
+iM9   = input.bool(false, "NY-9 Intervals",   group=gInt)
+iM7   = input.bool(false, "NY-7 Intervals",   group=gInt)
+
+// ═══════════════════════════════════════════════
+// PER-SESSION FIB (optional)
+// ═══════════════════════════════════════════════
+gSF = "Per-Session Fib (optional)"
+useAsianFib  = input.bool(false, "Asian Sessions Fib",  group=gSF)
+useLondonFib = input.bool(false, "London Sessions Fib", group=gSF)
+useNYFib     = input.bool(false, "NY Sessions Fib",     group=gSF)
+sfR1 = input.float(0.1125, "Ratio 1", group=gSF)
+sfR2 = input.float(0.36,   "Ratio 2", group=gSF)
+sfR3 = input.float(0.5625, "Ratio 3", group=gSF)
+sfR4 = input.float(0.73728,"Ratio 4", group=gSF)
+
+// ═══════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════
+baseH = baseHour == "17" ? 17 : 18
+
+f_tsOn(y, mo, d, h, m) =>
+    timestamp(nyTZ, y, mo, d, h, m, 0)
+
+f_ts(h, m) =>
+    int todayTs = f_tsOn(year(time, nyTZ), month(time, nyTZ), dayofmonth(time, nyTZ), h, m)
+    int ts = todayTs
+    if todayTs > time
+        ts := todayTs - 86400000
+    ts
+
+f_tsToday(h, m) =>
+    f_tsOn(year(time, nyTZ), month(time, nyTZ), dayofmonth(time, nyTZ), h, m)
+
+f_baseTs() =>
+    int ts = na
+    if mode == "Weekly"
+        int dow = dayofweek(time, nyTZ)
+        int sinceSun = dow - 1
+        int wStart = time - sinceSun * 86400000
+        ts := f_tsOn(year(wStart, nyTZ), month(wStart, nyTZ), dayofmonth(wStart, nyTZ), baseH, baseMin)
+    else
+        int todayTs = f_tsToday(baseH, baseMin)
+        if time >= todayTs
+            ts := todayTs
+        else
+            ts := todayTs - 86400000
+    ts
+
+f_drawModel(startH, startM, endH, endM, col, w, st) =>
+    int sTs = f_ts(startH, startM)
+    int eTs = f_ts(endH, endM)
+    if eTs <= sTs
+        eTs := eTs + 86400000
+    line.new(x1=sTs, y1=low, x2=sTs, y2=high, xloc=xloc.bar_time, extend=extend.both, color=col, width=w, style=st)
+    line.new(x1=eTs, y1=low, x2=eTs, y2=high, xloc=xloc.bar_time, extend=extend.both, color=col, width=w, style=st)
+    [sTs, eTs]
+
+f_drawIntervals(int[] hs, int[] ms) =>
+    if array.size(hs) > 0
+        for i = 0 to array.size(hs) - 1
+            int t = f_ts(array.get(hs, i), array.get(ms, i))
+            line.new(x1=t, y1=low, x2=t, y2=high, xloc=xloc.bar_time, extend=extend.both, color=intColor, width=intWidth, style=intStyle)
+
+f_drawFib(int sTs, int eTs) =>
+    int dur = eTs - sTs
+    float[] rs = array.from(sfR1, sfR2, sfR3, sfR4)
+    for i = 0 to array.size(rs) - 1
+        int fTs = sTs + int(array.get(rs, i) * dur)
+        line.new(x1=fTs, y1=low, x2=fTs, y2=high, xloc=xloc.bar_time, extend=extend.both, color=sfColor, width=sfWidth, style=sfStyle)
+
+f_checkAlert(int[] targets, string name, int preMin) =>
+    if array.size(targets) > 0
+        int preMs = preMin * 60000
+        for i = 0 to array.size(targets) - 1
+            int t = array.get(targets, i) - preMs
+            if time == t
+                alert(name + (preMin > 0 ? " in " + str.tostring(preMin) + " min" : " now"), alert.freq_once_per_bar)
+
+f_sessionTs(startH, startM, endH, endM) =>
+    int sTs = f_ts(startH, startM)
+    int eTs = f_ts(endH, endM)
+    if eTs <= sTs
+        eTs := eTs + 86400000
+    [sTs, eTs]
+
+// ═══════════════════════════════════════════════
+// ALERT CHECKS (evaluated on every bar)
+// ═══════════════════════════════════════════════
+// ─── Daily/Weekly alerts ───
+if alertDW
+    int bTs = f_baseTs()
+    int fRange = mode == "Weekly" ? rangeWeekly : rangeDaily
+    int[] targets = array.new_int()
+    string[] names = array.new_string()
+    if alertDWR1
+        array.push(targets, bTs + int(r1 * fRange) * 60000)
+        array.push(names, "Fib R1 " + str.tostring(r1))
+    if alertDWR2
+        array.push(targets, bTs + int(r2 * fRange) * 60000)
+        array.push(names, "Fib R2 " + str.tostring(r2))
+    if alertDWR3
+        array.push(targets, bTs + int(r3 * fRange) * 60000)
+        array.push(names, "Fib R3 " + str.tostring(r3))
+    if useR4 and alertDWR4
+        array.push(targets, bTs + int(r4 * fRange) * 60000)
+        array.push(names, "Fib R4 " + str.tostring(r4))
+    if useR5 and alertDWR5
+        array.push(targets, bTs + int(r5 * fRange) * 60000)
+        array.push(names, "Fib R5 " + str.tostring(r5))
+    int preMs = alertDWPre * 60000
+    for i = 0 to array.size(targets) - 1
+        int t = array.get(targets, i) - preMs
+        if time == t
+            alert(array.get(names, i) + (alertDWPre > 0 ? " in " + str.tostring(alertDWPre) + " min" : " now"), alert.freq_once_per_bar)
+
+// ─── Session alerts (Start + optionally End) ───
+if alertSessions
+    // Asian
+    if aDamasu
+        [s, e] = f_sessionTs(18,0, 19,1)
+        f_checkAlert(array.from(s), "Damasu", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "Damasu End", alertSessPre)
+    if aOsaka
+        [s, e] = f_sessionTs(19,1, 21,35)   // ← اصلاح
+        f_checkAlert(array.from(s), "Osaka", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "Osaka End", alertSessPre)
+    if aKyoto
+        [s, e] = f_sessionTs(21,35, 23,4)   // ← اصلاح
+        f_checkAlert(array.from(s), "Kyoto", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "Kyoto End", alertSessPre)
+    if aNagasaki
+        [s, e] = f_sessionTs(23,4, 3,0)
+        f_checkAlert(array.from(s), "Nagasaki", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "Nagasaki End", alertSessPre)
+    // London
+    if lTurnCoat
+        [s, e] = f_sessionTs(3,0, 3,44)
+        f_checkAlert(array.from(s), "TurnCoat", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "TurnCoat End", alertSessPre)
+    if lBishop
+        [s, e] = f_sessionTs(3,44, 5,20)
+        f_checkAlert(array.from(s), "Bishop", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "Bishop End", alertSessPre)
+    if lKnight
+        [s, e] = f_sessionTs(5,20, 6,39)
+        f_checkAlert(array.from(s), "Knight", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "Knight End", alertSessPre)
+    if lBigBen
+        [s, e] = f_sessionTs(6,39, 9,30)
+        f_checkAlert(array.from(s), "BigBen", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "BigBen End", alertSessPre)
+    // NY
+    if nM1
+        [s, e] = f_sessionTs(9,55, 10,20)
+        f_checkAlert(array.from(s), "NY-1", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "NY-1 End", alertSessPre)
+    if nM11
+        [s, e] = f_sessionTs(10,20, 11,10)
+        f_checkAlert(array.from(s), "NY-11", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "NY-11 End", alertSessPre)
+    if nM110
+        [s, e] = f_sessionTs(11,10, 11,49)
+        f_checkAlert(array.from(s), "NY-110", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "NY-110 End", alertSessPre)
+    if nM9
+        [s, e] = f_sessionTs(12,35, 14,9)
+        f_checkAlert(array.from(s), "NY-9", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "NY-9 End", alertSessPre)
+    if nM7
+        [s, e] = f_sessionTs(14,9, 16,0)
+        f_checkAlert(array.from(s), "NY-7", alertSessPre)
+        if alertSessEnd
+            f_checkAlert(array.from(e), "NY-7 End", alertSessPre)
+
+// ═══════════════════════════════════════════════
+// DRAW (executed on the last bar only)
+// ═══════════════════════════════════════════════
+if barstate.islast
+    // ─── Daily / Weekly Fib ───
+    int bTs = f_baseTs()
+    int fRange = mode == "Weekly" ? rangeWeekly : rangeDaily
+    float[] ratios = array.from(r0, r1, r2, r3)
+    if useR4
+        array.push(ratios, r4)
+    if useR5
+        array.push(ratios, r5)
+    for i = 0 to array.size(ratios) - 1
+        r = array.get(ratios, i)
+        int offMin = int(r * fRange)
+        int targetTs = bTs + offMin * 60000
+        line.new(x1=targetTs, y1=low, x2=targetTs, y2=high, xloc=xloc.bar_time, extend=extend.both, color=dwColor, width=dwWidth, style=dwStyle)
+    int targetTs1 = mode == "Weekly" ? bTs + coverageWeekly * 60000 : bTs + 1440 * 60000
+    line.new(x1=targetTs1, y1=low, x2=targetTs1, y2=high, xloc=xloc.bar_time, extend=extend.both, color=dwColor, width=dwWidth, style=dwStyle)
+
+    // ─── ASIAN ───
+    if aDamasu
+        [s, e] = f_drawModel(18,0, 19,1, asColor, asWidth, asStyle)
+        if iDamasu
+            f_drawIntervals(array.from(18,18,18), array.from(7,22,34))
+        if useAsianFib
+            f_drawFib(s, e)
+    if aOsaka
+        [s, e] = f_drawModel(19,1, 21,35, asColor, asWidth, asStyle)   // ← اصلاح
+        if iOsaka
+            f_drawIntervals(array.from(19,19,20), array.from(16,49,16))
+        if useAsianFib
+            f_drawFib(s, e)
+    if aKyoto
+        [s, e] = f_drawModel(21,35, 23,4, asColor, asWidth, asStyle)   // ← اصلاح
+        if iKyoto
+            f_drawIntervals(array.from(21,22,22), array.from(49,9,29))   // ← اصلاح (داخل بازه جدید)
+        if useAsianFib
+            f_drawFib(s, e)
+    if aNagasaki
+        [s, e] = f_drawModel(23,4, 3,0, asColor, asWidth, asStyle)
+        if iNagasaki
+            f_drawIntervals(array.from(23,0,1), array.from(21,29,17))
+        if useAsianFib
+            f_drawFib(s, e)
+
+    // ─── LONDON ───
+    if lTurnCoat
+        [s, e] = f_drawModel(3,0, 3,44, lnColor, lnWidth, lnStyle)
+        if iTurnCoat
+            f_drawIntervals(array.from(3,3,3), array.from(12,28,40))
+        if useLondonFib
+            f_drawFib(s, e)
+    if lBishop
+        [s, e] = f_drawModel(3,44, 5,20, lnColor, lnWidth, lnStyle)
+        if iBishop
+            f_drawIntervals(array.from(3,4,4), array.from(55,19,38))
+        if useLondonFib
+            f_drawFib(s, e)
+    if lKnight
+        [s, e] = f_drawModel(5,20, 6,39, lnColor, lnWidth, lnStyle)
+        if iKnight
+            f_drawIntervals(array.from(5,5,6), array.from(29,48,4))
+        if useLondonFib
+            f_drawFib(s, e)
+    if lBigBen
+        [s, e] = f_drawModel(6,39, 9,30, lnColor, lnWidth, lnStyle)
+        if iBigBen
+            f_drawIntervals(array.from(6,7,8), array.from(58,41,15))
+        if useLondonFib
+            f_drawFib(s, e)
+
+    // ─── NEW YORK ───
+    if nM1
+        [s, e] = f_drawModel(9,55, 10,20, nyColor, nyWidth, nyStyle)
+        if iM1
+            f_drawIntervals(array.from(10,10,10), array.from(2,7,12))
+        if useNYFib
+            f_drawFib(s, e)
+    if nM11
+        [s, e] = f_drawModel(10,20, 11,10, nyColor, nyWidth, nyStyle)
+        if iM11
+            f_drawIntervals(array.from(10,10,10), array.from(34,44,55))
+        if useNYFib
+            f_drawFib(s, e)
+    if nM110
+        [s, e] = f_drawModel(11,10, 11,49, nyColor, nyWidth, nyStyle)
+        if iM110
+            f_drawIntervals(array.from(11,11,11), array.from(21,29,37))
+        if useNYFib
+            f_drawFib(s, e)
+    if nM9
+        [s, e] = f_drawModel(12,35, 14,9, nyColor, nyWidth, nyStyle)
+        if iM9
+            f_drawIntervals(array.from(13,13,13), array.from(0,20,40))
+        if useNYFib
+            f_drawFib(s, e)
+    if nM7
+        [s, e] = f_drawModel(14,9, 16,0, nyColor, nyWidth, nyStyle)
+        if iM7
+            f_drawIntervals(array.from(14,15,15), array.from(47,14,45))
+        if useNYFib
+            f_drawFib(s, e)
